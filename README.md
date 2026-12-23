@@ -12,3 +12,5 @@ mid-air with coffee droplets on it. `main.py` writes the embedded
 1024x1024 JPEG to `/output/entry.png`.
 
 <sub>Entered on make.fun — the cat was never anywhere near that mug.</sub>
+
+`main.py` validates the embedded JPEG (markers, 1024x1024 dimensions, <=1 MiB) and writes `/output/entry.png` atomically.
