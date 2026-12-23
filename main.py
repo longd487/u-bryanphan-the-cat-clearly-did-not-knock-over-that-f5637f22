@@ -4,6 +4,10 @@ Writes one square picture (1024x1024 JPEG, embedded below) to
 /output/entry.png: a plump orange tabby sitting calmly beside a freshly
 knocked-over coffee mug, wide innocent eyes, one paw raised mid-air with
 coffee droplets on it. The gag reads at a glance.
+
+The embedded JPEG is validated before writing (SOI/EOI markers, SOF
+dimensions exactly 1024x1024, size <= 1 MiB) and written atomically,
+so a corrupt payload fails loudly instead of producing a broken entry.
 """
 import base64
 import os
@@ -2521,10 +2525,51 @@ DATA = (
     "xKimf//Z"
 )
 
+EXPECTED_SIZE = (1024, 1024)
+MAX_BYTES = 1024 * 1024
+
+
+def jpeg_dimensions(data):
+    """Parse JPEG segments and return (width, height) from the SOF marker."""
+    if len(data) < 4 or data[:2] != b"\xff\xd8":
+        raise ValueError("not a JPEG: missing SOI marker")
+    if data[-2:] != b"\xff\xd9":
+        raise ValueError("truncated JPEG: missing EOI marker")
+    i = 2
+    while i + 4 <= len(data):
+        if data[i] != 0xFF:
+            raise ValueError(f"corrupt JPEG segment at offset {i}")
+        marker = data[i + 1]
+        if marker in (0xC0, 0xC1, 0xC2):  # SOF0/1/2 carry dimensions
+            height = int.from_bytes(data[i + 5:i + 7], "big")
+            width = int.from_bytes(data[i + 7:i + 9], "big")
+            return width, height
+        seg_len = int.from_bytes(data[i + 2:i + 4], "big")
+        if seg_len < 2:
+            raise ValueError(f"corrupt JPEG segment length at offset {i}")
+        i += 2 + seg_len
+    raise ValueError("no SOF marker found in JPEG")
+
+
+def validated_image():
+    data = base64.b64decode(DATA, validate=True)
+    if len(data) > MAX_BYTES:
+        raise ValueError(f"image too large: {len(data)} bytes > {MAX_BYTES}")
+    dims = jpeg_dimensions(data)
+    if dims != EXPECTED_SIZE:
+        raise ValueError(f"unexpected dimensions {dims}, want {EXPECTED_SIZE}")
+    return data
+
+
 def main():
-    os.makedirs("/output", exist_ok=True)
-    with open("/output/entry.png", "wb") as f:
-        f.write(base64.b64decode(DATA))
+    data = validated_image()
+    out = os.environ.get("ENTRY_OUT", "/output/entry.png")
+    os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
+    tmp = out + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(data)
+    os.replace(tmp, out)  # atomic: never leave a half-written entry
+
 
 if __name__ == "__main__":
     main()
