@@ -7,7 +7,7 @@ coffee droplets on it. The gag reads at a glance.
 
 The embedded JPEG is validated before writing (SOI/EOI markers, SOF
 dimensions exactly 1024x1024, size <= 1 MiB) and written atomically,
-so a corrupt payload fails loudly instead of producing a broken entry.
+so a corrupt payload fails loudly rather than producing a broken entry.
 """
 import base64
 import os
